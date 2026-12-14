@@ -26,6 +26,12 @@ import {
     looksLikeScheduledLabel,
     isScheduledStatusLabel
 } from './schedule-utils.js';
+
+// The zone TikTok reads a typed schedule in is the browser's, not this machine's
+// (a proxy-aligned GPM profile can be 14 h away). Falls back to null = machine zone.
+async function browserTimeZone(page) {
+    return page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone).catch(() => null);
+}
 import {
     initGroupSchema,
     listGroups,
@@ -6187,8 +6193,9 @@ async function uploadVideo(profile, videoFolder, videos, limitUploads = false, u
                         // 3. Increment from lastScheduledTime
                         const intervalMin = profile.schedule_interval || 5;
                         lastScheduledTime = computeAutoIncrementTime({ lastScheduledTime, intervalMinutes: intervalMin });
-                        const dateValue = formatScheduleValue(lastScheduledTime, 'date', scheduleInputs.date || {});
-                        const timeValue = formatScheduleValue(lastScheduledTime, 'time', scheduleInputs.time || {});
+                        const tz = await browserTimeZone(page);
+                        const dateValue = formatScheduleValue(lastScheduledTime, 'date', { ...(scheduleInputs.date || {}), timeZone: tz });
+                        const timeValue = formatScheduleValue(lastScheduledTime, 'time', { ...(scheduleInputs.time || {}), timeZone: tz });
 
                         log(`Video ${i + 1}: Scheduling at ${dateValue} ${timeValue} (from existing batch).`);
                         await fillScheduleInput(page, scheduleInputs.date, dateValue, 'Date', log);
@@ -6216,8 +6223,9 @@ async function uploadVideo(profile, videoFolder, videos, limitUploads = false, u
                         // Video 2+: Increment by intervalMinutes (5 or 10 mins)
                         const intervalMin = profile.schedule_interval || 5;
                         lastScheduledTime = computeAutoIncrementTime({ lastScheduledTime, intervalMinutes: intervalMin, now: new Date() });
-                        const dateValue = formatScheduleValue(lastScheduledTime, 'date', scheduleInputs.date || {});
-                        const timeValue = formatScheduleValue(lastScheduledTime, 'time', scheduleInputs.time || {});
+                        const tz = await browserTimeZone(page);
+                        const dateValue = formatScheduleValue(lastScheduledTime, 'date', { ...(scheduleInputs.date || {}), timeZone: tz });
+                        const timeValue = formatScheduleValue(lastScheduledTime, 'time', { ...(scheduleInputs.time || {}), timeZone: tz });
 
                         log(`Video ${i + 1}: Setting incremented schedule: ${dateValue} ${timeValue}`);
                         await fillScheduleInput(page, scheduleInputs.date, dateValue, 'Date', log);
@@ -6254,9 +6262,10 @@ async function uploadVideo(profile, videoFolder, videos, limitUploads = false, u
                     });
 
                     if (lastScheduledTime) {
-                        const dateStr = formatScheduleValue(lastScheduledTime, 'date');
-                        const timeStr = formatScheduleValue(lastScheduledTime, 'time');
-                        log(`Target schedule (Local): ${dateStr} ${timeStr}`);
+                        const tz = await browserTimeZone(page);
+                        const dateStr = formatScheduleValue(lastScheduledTime, 'date', { timeZone: tz });
+                        const timeStr = formatScheduleValue(lastScheduledTime, 'time', { timeZone: tz });
+                        log(`Target schedule (browser ${tz || 'local'}): ${dateStr} ${timeStr}`);
 
                         // 2. Click "Schedule" radio
                         const scheduleRadio = 'input[value="schedule"]';
@@ -6273,8 +6282,8 @@ async function uploadVideo(profile, videoFolder, videos, limitUploads = false, u
 
                         // 3. Resolve visible date/time inputs and fill them via Playwright
                         const scheduleInputs = await resolveScheduleInputs(page, log);
-                        const resolvedDateValue = formatScheduleValue(lastScheduledTime, 'date', scheduleInputs.date || {});
-                        const resolvedTimeValue = formatScheduleValue(lastScheduledTime, 'time', scheduleInputs.time || {});
+                        const resolvedDateValue = formatScheduleValue(lastScheduledTime, 'date', { ...(scheduleInputs.date || {}), timeZone: tz });
+                        const resolvedTimeValue = formatScheduleValue(lastScheduledTime, 'time', { ...(scheduleInputs.time || {}), timeZone: tz });
 
                         await fillScheduleInput(page, scheduleInputs.date, resolvedDateValue, 'Date', log);
                         await fillScheduleInput(page, scheduleInputs.time, resolvedTimeValue, 'Time', log);

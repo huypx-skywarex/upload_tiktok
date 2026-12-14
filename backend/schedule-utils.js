@@ -87,17 +87,37 @@ export function inferScheduleFieldKind(meta = {}) {
 }
 
 
+/**
+ * Wall-clock parts of `date` in IANA zone `timeZone`. Without a zone, the machine's
+ * local clock is used. TikTok reads the typed date/time in the *browser's* zone, so
+ * the caller must pass that zone, not this machine's.
+ */
+export function wallClockParts(date, timeZone) {
+    if (!timeZone) {
+        return {
+            year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate(),
+            hours: date.getHours(), minutes: date.getMinutes()
+        };
+    }
+    const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric'
+    }).formatToParts(date);
+    const get = (type) => Number(parts.find((p) => p.type === type).value);
+    return { year: get('year'), month: get('month'), day: get('day'), hours: get('hour') % 24, minutes: get('minute') };
+}
+
 export function formatScheduleValue(date, kind, meta = {}) {
     if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
         throw new Error('Invalid schedule date');
     }
 
     const hint = getScheduleHintText(meta);
-    const year = date.getFullYear();
-    const month = pad(date.getMonth() + 1);
-    const day = pad(date.getDate());
-    const hours = date.getHours();
-    const minutes = pad(date.getMinutes());
+    const wall = wallClockParts(date, meta.timeZone);
+    const year = wall.year;
+    const month = pad(wall.month);
+    const day = pad(wall.day);
+    const hours = wall.hours;
+    const minutes = pad(wall.minutes);
 
     if (kind === 'time') {
         if (/\b(am|pm)\b/.test(hint)) {
@@ -113,7 +133,7 @@ export function formatScheduleValue(date, kind, meta = {}) {
         // Older Studio UI renders the date as "Oct 31, 2026"; typing an ISO string
         // into that field is rejected, so mirror whatever shape the field already has.
         if (MONTH_NAME_DATE_RE.test(hint)) {
-            return `${MONTH_ABBR[date.getMonth()]} ${date.getDate()}, ${year}`;
+            return `${MONTH_ABBR[wall.month - 1]} ${wall.day}, ${year}`;
         }
         if (/dd\s*\/\s*mm/.test(hint)) return `${day}/${month}/${year}`;
         if (/mm\s*\/\s*dd/.test(hint) || hint.includes('/')) return `${month}/${day}/${year}`;

@@ -32,6 +32,10 @@ import { resolveProxyGeo } from './proxy-geo.js';
 
 const DISABLED_VALUES = new Set(['0', 'false', 'off', 'no']);
 
+// Default window size for GPM-core profiles (override with GPM_WINDOW_WIDTH / GPM_WINDOW_HEIGHT).
+export const GPM_WINDOW_WIDTH = Number(process.env.GPM_WINDOW_WIDTH) || 1400;
+export const GPM_WINDOW_HEIGHT = Number(process.env.GPM_WINDOW_HEIGHT) || 1080;
+
 /**
  * Resolve the ignore list from the STEALTH_IGNORE_DEFAULT_ARGS env var:
  *   unset / "1" / "true"  → default list above
@@ -119,6 +123,11 @@ export async function prepareGpmKernelProfile(engine, options, userDataDir, prof
         // Match the GPM launcher: same switches, and a real window (no 1280x720 viewport
         // emulation) so screen / innerWidth / outerWidth agree like in GPM.
         options.args = [...(options.args || []), ...gpmLaunchArgs(userDataDir)];
+        // Chrome's own default window is narrow (~930px). Open wider, keeping the
+        // usual full height (Chrome clamps the size to the screen's work area).
+        if (!options.args.some((a) => a.startsWith('--window-size'))) {
+            options.args.push(`--window-size=${GPM_WINDOW_WIDTH},${GPM_WINDOW_HEIGHT}`);
+        }
         if (options.viewport === undefined) options.viewport = null;
         if (created) console.log(`${tag} GPM core ${kernelVersion || ''}: created gpm_fg.dat`);
         // Align timezone / geolocation / WebRTC IP with the proxy exit (cached per proxy).
@@ -147,9 +156,29 @@ export async function prepareGpmKernelProfile(engine, options, userDataDir, prof
  */
 export async function launchProfileBrowser(userDataDir, profile, browserOptions) {
     const { engine, options } = resolveBrowserEngine(profile, browserOptions);
-    await prepareGpmKernelProfile(engine, options, userDataDir, profile);
+    const gpmConfig = await prepareGpmKernelProfile(engine, options, userDataDir, profile);
     const chromium = (engine === 'patchright' || engine === 'kernel')
         ? (await import('patchright')).chromium
         : playwrightChromium;
-    return chromium.launchPersistentContext(userDataDir, options);
+    const context = await chromium.launchPersistentContext(userDataDir, options);
+    if (gpmConfig) await widenGpmWindow(context);
+    return context;
+}
+
+/**
+ * An existing profile reopens at its saved window size, which ignores --window-size.
+ * Widen it (height untouched) when it is narrower than GPM_WINDOW_WIDTH. Never throws.
+ */
+async function widenGpmWindow(context) {
+    try {
+        const page = context.pages()[0] || await context.newPage();
+        const cdp = await context.newCDPSession(page);
+        const { windowId, bounds } = await cdp.send('Browser.getWindowForTarget');
+        if (bounds.windowState === 'normal' && bounds.width < GPM_WINDOW_WIDTH) {
+            await cdp.send('Browser.setWindowBounds', { windowId, bounds: { width: GPM_WINDOW_WIDTH } });
+        }
+        await cdp.detach().catch(() => {});
+    } catch (err) {
+        console.warn(`[browser-launch] could not widen GPM window: ${err.message}`);
+    }
 }
