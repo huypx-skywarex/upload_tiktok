@@ -474,7 +474,7 @@ const BulkEditModal = ({
                     style={{ cursor: 'pointer' }}
                   />
                   <Fingerprint size={14} color="#8b5cf6" />
-                  Trình duyệt tự động
+                  Trình duyệt ngoài lúc đăng video
                 </label>
                 <select
                   disabled={!fields.use_patchright.active}

@@ -47,7 +47,7 @@ import {
   markAllDone, cancelJob, isAborted, getExcelBuffer,
 } from './stats-store.js';
 import { runStatsForProfile } from './stats-automation.mjs';
-import { buildBrowserLaunchOptions, launchProfileBrowser, launchUploadBrowser } from './browser-launch.js';
+import { buildBrowserLaunchOptions, launchProfileBrowser, launchUploadBrowser, shouldApplyProfileFingerprint } from './browser-launch.js';
 import { resolveKernelExecutable, readKernelVersion, listKernels } from './kernel-manager.js';
 import { alignToKernel, validateFingerprint } from './fingerprint.js';
 import { resolveDouyinVideoUrls, isDouyinVideoUrl, isDouyinNoteUrl, extractDouyinVideoId } from './douyin-resolver.js';
@@ -383,7 +383,7 @@ function getOrGenerateFingerprint(profileId) {
 
 async function applyProfileFingerprint(browserContext, profile) {
     try {
-        if (!profile || profile.use_fingerprint === 0) return;
+        if (!shouldApplyProfileFingerprint(browserContext, profile)) return;
         const fpData = getOrGenerateFingerprint(profile.id);
         if (!fpData) return;
 

@@ -484,14 +484,14 @@ const EditProfileModal = ({
                         Giả lập Vân tay Trình duyệt (Browser Fingerprint)
                       </span>
                       <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                        Bật: tự động gán & duy trì vân tay trình duyệt cố định cho profile. Tắt: chạy Chrome mặc định.
+                        Chỉ giả lập khi dùng Playwright với Chromium đi kèm. Chrome qua Patchright dùng thông số của trình duyệt.
                       </span>
                     </div>
                   </label>
                   {profile.use_fingerprint !== 0 && (
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '6px', paddingTop: '6px', borderTop: '1px dashed rgba(255, 255, 255, 0.1)' }}>
                       <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                        {profile.fingerprint ? 'Đã có vân tay cố định trong DB' : 'Chưa có vân tay (Sẽ tự tạo khi mở Chrome)'}
+                        {profile.fingerprint ? 'Đã có vân tay cố định trong DB' : 'Chưa có vân tay trong DB'}
                       </span>
                       <button
                         type="button"
@@ -522,7 +522,7 @@ const EditProfileModal = ({
                       Chạy bằng Patchright (Google Chrome)
                     </span>
                     <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                      Bật: dùng Patchright với Google Chrome đã cài trên máy. Tắt: dùng Playwright với Chromium đi kèm. Áp dụng từ lần mở trình duyệt tiếp theo.
+                      Bật để mở profile bằng Google Chrome, tắt để dùng Chromium đi kèm. Khi đăng video, ứng dụng luôn dùng Patchright với Chrome. Kernel riêng hợp lệ được ưu tiên trong cả hai trường hợp.
                     </span>
                   </div>
                 </label>

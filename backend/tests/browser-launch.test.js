@@ -9,7 +9,9 @@ import {
     STEALTH_IGNORE_DEFAULT_ARGS,
     resolveIgnoreDefaultArgs,
     buildBrowserLaunchOptions,
-    buildUploadLaunchOptions,
+    launchUploadBrowser,
+    launchProfileBrowser,
+    shouldApplyProfileFingerprint,
     usesPatchright,
     resolveBrowserEngine
 } from '../browser-launch.js';
@@ -89,14 +91,30 @@ test('buildBrowserLaunchOptions: extraArgs and viewport pass through', () => {
     assert.deepEqual(opts.viewport, { width: 1440, height: 900 });
 });
 
-test('buildUploadLaunchOptions: only channel, headless and viewport, plus an enabled proxy', () => {
-    const base = { channel: 'chrome', headless: false, viewport: null };
-    assert.deepEqual(buildUploadLaunchOptions({ use_patchright: 0 }, { parseProxy }), base);
-    assert.deepEqual(buildUploadLaunchOptions({ proxy: '1.2.3.4:8080', use_proxy: 0 }, { parseProxy }), base);
-    assert.deepEqual(buildUploadLaunchOptions({ proxy: '1.2.3.4:8080', use_proxy: 1 }, { parseProxy }), {
-        ...base,
-        proxy: { server: 'http://1.2.3.4:8080', username: 'u', password: 'p' }
-    });
+const plainChrome = { channel: 'chrome', headless: false, viewport: null, chromiumSandbox: true };
+
+test('upload and open use plain Chrome and skip fingerprint injection even with saved settings', async (t) => {
+    const { chromium } = await import('patchright');
+    const launch = t.mock.method(chromium, 'launchPersistentContext', async () => ({}));
+    const profile = { use_patchright: 0, use_fingerprint: 1, proxy: 'localhost:8080', use_proxy: 1 };
+    const upload = await launchUploadBrowser('dir', profile, { parseProxy });
+    assert.equal(profile.use_patchright, 0);
+    const open = await launchProfileBrowser('dir', { ...profile, use_patchright: 1 },
+        buildBrowserLaunchOptions(profile, { parseProxy, viewport: { width: 1440, height: 900 } }));
+    for (const context of [upload, open]) assert.equal(shouldApplyProfileFingerprint(context, profile), false);
+    assert.equal(shouldApplyProfileFingerprint({}, profile), true);
+    assert.equal(shouldApplyProfileFingerprint({}, { use_fingerprint: 0 }), false);
+    assert.equal(launch.mock.callCount(), 2);
+    for (const call of launch.mock.calls) {
+        assert.deepEqual(call.arguments, ['dir', { ...plainChrome, proxy: parseProxy(profile.proxy) }]);
+    }
+});
+
+test('Chrome preserves headless cookie export and omits disabled proxy', () => {
+    const profile = { use_patchright: 1, proxy: 'localhost:8080', use_proxy: 0 };
+    const options = buildBrowserLaunchOptions(profile, { parseProxy });
+    options.headless = true;
+    assert.deepEqual(resolveBrowserEngine(profile, options).options, { ...plainChrome, headless: true });
 });
 
 test('usesPatchright: only an explicit 1 turns it on', () => {
@@ -110,7 +128,7 @@ test('resolveBrowserEngine: patchright runs on installed Chrome', () => {
     const base = { headless: false };
     assert.deepEqual(resolveBrowserEngine({ use_patchright: 1 }, base), {
         engine: 'patchright',
-        options: { headless: false, channel: 'chrome' }
+        options: plainChrome
     });
     assert.equal(base.channel, undefined);
 });

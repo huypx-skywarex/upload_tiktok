@@ -68,7 +68,7 @@ export function buildBrowserLaunchOptions(profile, { parseProxy, log, extraArgs 
         args: ['--disable-blink-features=AutomationControlled', ...extraArgs]
     };
     if (ignoreDefaultArgs.length > 0) options.ignoreDefaultArgs = ignoreDefaultArgs;
-    if (viewport) options.viewport = viewport;
+    if (viewport !== undefined) options.viewport = viewport;
 
     if (profile && profile.proxy && profile.use_proxy !== 0 && typeof parseProxy === 'function') {
         const proxyConfig = parseProxy(profile.proxy);
@@ -82,7 +82,7 @@ export function buildBrowserLaunchOptions(profile, { parseProxy, log, extraArgs 
     return options;
 }
 
-/** A profile runs on Patchright only when its use_patchright flag is explicitly on. */
+/** Read the profile preference for non-upload launches without a custom kernel. */
 export function usesPatchright(profile) {
     return Boolean(profile) && Number(profile.use_patchright) === 1;
 }
@@ -104,7 +104,15 @@ export function resolveBrowserEngine(profile, options = {}, resolveKernel = reso
         console.warn(`[browser-launch] kernel not found: "${profile.kernel_path}" — falling back to default engine`);
     }
     if (usesPatchright(profile)) {
-        return { engine: 'patchright', options: { ...options, channel: 'chrome' } };
+        // Keep the explicit headless cookie export, but drop Chromium-only overrides.
+        const chrome = {
+            channel: 'chrome',
+            headless: options.headless ?? false,
+            viewport: null,
+            chromiumSandbox: true
+        };
+        if (options.proxy) chrome.proxy = options.proxy;
+        return { engine: 'patchright', options: chrome };
     }
     return { engine: 'playwright', options };
 }
@@ -150,6 +158,13 @@ export async function prepareGpmKernelProfile(engine, options, userDataDir, prof
     }
 }
 
+// Track the actual engine: uploads can use Chrome even when use_patchright is off.
+const plainChromeContexts = new WeakSet();
+
+export function shouldApplyProfileFingerprint(context, profile) {
+    return Boolean(profile) && profile.use_fingerprint !== 0 && !plainChromeContexts.has(context);
+}
+
 /**
  * launchPersistentContext() on the engine selected for this profile.
  * Patchright is imported on first use so Playwright-only profiles never load it.
@@ -161,36 +176,15 @@ export async function launchProfileBrowser(userDataDir, profile, browserOptions)
         ? (await import('patchright')).chromium
         : playwrightChromium;
     const context = await chromium.launchPersistentContext(userDataDir, options);
+    if (engine === 'patchright') plainChromeContexts.add(context);
     if (gpmConfig) await widenGpmWindow(context);
     return context;
 }
 
-/**
- * Options for opening a profile to upload without a custom kernel: installed Chrome with
- * nothing customised (the setup Patchright recommends). Do not add args, userAgent or
- * headers here. The profile's own proxy is the only extra, and only when it is enabled.
- */
-export function buildUploadLaunchOptions(profile, { parseProxy, log } = {}) {
-    const options = { channel: 'chrome', headless: false, viewport: null };
-    const { proxy } = buildBrowserLaunchOptions(profile, { parseProxy, log });
-    if (proxy) options.proxy = proxy;
-    return options;
-}
-
-/**
- * Open a profile for uploading. A profile with a valid kernel_path keeps its kernel and
- * the usual options; every other profile runs on installed Chrome via Patchright,
- * whatever its use_patchright flag says.
- */
-export async function launchUploadBrowser(userDataDir, profile, { parseProxy, log } = {}) {
-    if (resolveKernelExecutable(profile?.kernel_path)) {
-        return launchProfileBrowser(userDataDir, profile, buildBrowserLaunchOptions(profile, { parseProxy, log }));
-    }
-    if (profile?.kernel_path?.trim()) {
-        console.warn(`[browser-launch] kernel not found: "${profile.kernel_path}" — uploading with Chrome`);
-    }
-    const { chromium } = await import('patchright');
-    return chromium.launchPersistentContext(userDataDir, buildUploadLaunchOptions(profile, { parseProxy, log }));
+// Upload always prefers installed Chrome. A valid custom kernel still takes priority.
+export function launchUploadBrowser(userDataDir, profile, { parseProxy, log } = {}) {
+    return launchProfileBrowser(userDataDir, { ...profile, use_patchright: 1 },
+        buildBrowserLaunchOptions(profile, { parseProxy, log }));
 }
 
 /**
