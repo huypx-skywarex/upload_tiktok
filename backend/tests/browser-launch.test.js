@@ -9,8 +9,8 @@ import {
     STEALTH_IGNORE_DEFAULT_ARGS,
     resolveIgnoreDefaultArgs,
     buildBrowserLaunchOptions,
-    buildUploadLaunchOptions,
-    usesPatchright,
+    launchUploadBrowser,
+    launchProfileBrowser,
     resolveBrowserEngine
 } from '../browser-launch.js';
 
@@ -89,28 +89,40 @@ test('buildBrowserLaunchOptions: extraArgs and viewport pass through', () => {
     assert.deepEqual(opts.viewport, { width: 1440, height: 900 });
 });
 
-test('buildUploadLaunchOptions: only channel, headless and viewport, plus an enabled proxy', () => {
-    const base = { channel: 'chrome', headless: false, viewport: null };
-    assert.deepEqual(buildUploadLaunchOptions({ use_patchright: 0 }, { parseProxy }), base);
-    assert.deepEqual(buildUploadLaunchOptions({ proxy: '1.2.3.4:8080', use_proxy: 0 }, { parseProxy }), base);
-    assert.deepEqual(buildUploadLaunchOptions({ proxy: '1.2.3.4:8080', use_proxy: 1 }, { parseProxy }), {
-        ...base,
-        proxy: { server: 'http://1.2.3.4:8080', username: 'u', password: 'p' }
-    });
+const plainChrome = { channel: 'chrome', headless: false, viewport: null, chromiumSandbox: true };
+
+test('upload and open use plain Chrome and skip fingerprint injection even with saved settings', async (t) => {
+    const { chromium } = await import('patchright');
+    const launch = t.mock.method(chromium, 'launchPersistentContext', async () => ({}));
+    const profile = { use_patchright: 0, use_fingerprint: 1, proxy: 'localhost:8080', use_proxy: 1 };
+    await launchUploadBrowser('dir', profile, { parseProxy });
+    assert.equal(profile.use_patchright, 0);
+    await launchProfileBrowser('dir', profile,
+        buildBrowserLaunchOptions(profile, { parseProxy, viewport: { width: 1440, height: 900 } }));
+    assert.equal(launch.mock.callCount(), 2);
+    for (const call of launch.mock.calls) {
+        assert.deepEqual(call.arguments, ['dir', { ...plainChrome, proxy: parseProxy(profile.proxy) }]);
+    }
 });
 
-test('usesPatchright: only an explicit 1 turns it on', () => {
-    assert.equal(usesPatchright({ use_patchright: 1 }), true);
-    assert.equal(usesPatchright({ use_patchright: 0 }), false);
-    assert.equal(usesPatchright({}), false);
-    assert.equal(usesPatchright(null), false);
+test('Chrome uses a visible window and omits disabled proxy', () => {
+    const profile = { use_patchright: 1, proxy: 'localhost:8080', use_proxy: 0 };
+    const options = buildBrowserLaunchOptions(profile, { parseProxy });
+    options.headless = true;
+    assert.deepEqual(resolveBrowserEngine(profile, options).options, plainChrome);
+});
+
+test('new profiles and missing preferences default to installed Chrome', () => {
+    for (const profile of [{}, null, { use_patchright: 0 }]) {
+        assert.deepEqual(resolveBrowserEngine(profile).options, plainChrome);
+    }
 });
 
 test('resolveBrowserEngine: patchright runs on installed Chrome', () => {
     const base = { headless: false };
     assert.deepEqual(resolveBrowserEngine({ use_patchright: 1 }, base), {
         engine: 'patchright',
-        options: { headless: false, channel: 'chrome' }
+        options: plainChrome
     });
     assert.equal(base.channel, undefined);
 });
@@ -130,7 +142,7 @@ test('resolveBrowserEngine: missing kernel falls back to the profile default eng
     const warn = console.warn;
     console.warn = () => {};
     try {
-        assert.equal(resolveBrowserEngine({ kernel_path: 'gone', use_patchright: 0 }, {}, none).engine, 'playwright');
+        assert.equal(resolveBrowserEngine({ kernel_path: 'gone', use_patchright: 0 }, {}, none).engine, 'patchright');
         assert.equal(resolveBrowserEngine({ kernel_path: 'gone', use_patchright: 1 }, {}, none).engine, 'patchright');
     } finally {
         console.warn = warn;
@@ -140,7 +152,7 @@ test('resolveBrowserEngine: missing kernel falls back to the profile default eng
 test('resolveBrowserEngine: blank kernel_path is ignored', () => {
     let called = false;
     const spy = () => { called = true; return 'x'; };
-    assert.equal(resolveBrowserEngine({ kernel_path: '  ' }, {}, spy).engine, 'playwright');
+    assert.equal(resolveBrowserEngine({ kernel_path: '  ' }, {}, spy).engine, 'patchright');
     assert.equal(called, false);
 });
 
@@ -161,10 +173,4 @@ test('resolveKernelExecutable: folder name, absolute folder, direct exe, missing
     } finally {
         fs.rmSync(base, { recursive: true, force: true });
     }
-});
-
-test('resolveBrowserEngine: playwright keeps bundled Chromium', () => {
-    const { engine, options } = resolveBrowserEngine({ use_patchright: 0 }, { headless: false });
-    assert.equal(engine, 'playwright');
-    assert.equal(options.channel, undefined);
 });
