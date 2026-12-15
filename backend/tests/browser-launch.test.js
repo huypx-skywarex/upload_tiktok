@@ -11,8 +11,6 @@ import {
     buildBrowserLaunchOptions,
     launchUploadBrowser,
     launchProfileBrowser,
-    shouldApplyProfileFingerprint,
-    usesPatchright,
     resolveBrowserEngine
 } from '../browser-launch.js';
 
@@ -97,31 +95,27 @@ test('upload and open use plain Chrome and skip fingerprint injection even with 
     const { chromium } = await import('patchright');
     const launch = t.mock.method(chromium, 'launchPersistentContext', async () => ({}));
     const profile = { use_patchright: 0, use_fingerprint: 1, proxy: 'localhost:8080', use_proxy: 1 };
-    const upload = await launchUploadBrowser('dir', profile, { parseProxy });
+    await launchUploadBrowser('dir', profile, { parseProxy });
     assert.equal(profile.use_patchright, 0);
-    const open = await launchProfileBrowser('dir', { ...profile, use_patchright: 1 },
+    await launchProfileBrowser('dir', profile,
         buildBrowserLaunchOptions(profile, { parseProxy, viewport: { width: 1440, height: 900 } }));
-    for (const context of [upload, open]) assert.equal(shouldApplyProfileFingerprint(context, profile), false);
-    assert.equal(shouldApplyProfileFingerprint({}, profile), true);
-    assert.equal(shouldApplyProfileFingerprint({}, { use_fingerprint: 0 }), false);
     assert.equal(launch.mock.callCount(), 2);
     for (const call of launch.mock.calls) {
         assert.deepEqual(call.arguments, ['dir', { ...plainChrome, proxy: parseProxy(profile.proxy) }]);
     }
 });
 
-test('Chrome preserves headless cookie export and omits disabled proxy', () => {
+test('Chrome uses a visible window and omits disabled proxy', () => {
     const profile = { use_patchright: 1, proxy: 'localhost:8080', use_proxy: 0 };
     const options = buildBrowserLaunchOptions(profile, { parseProxy });
     options.headless = true;
-    assert.deepEqual(resolveBrowserEngine(profile, options).options, { ...plainChrome, headless: true });
+    assert.deepEqual(resolveBrowserEngine(profile, options).options, plainChrome);
 });
 
-test('usesPatchright: only an explicit 1 turns it on', () => {
-    assert.equal(usesPatchright({ use_patchright: 1 }), true);
-    assert.equal(usesPatchright({ use_patchright: 0 }), false);
-    assert.equal(usesPatchright({}), false);
-    assert.equal(usesPatchright(null), false);
+test('new profiles and missing preferences default to installed Chrome', () => {
+    for (const profile of [{}, null, { use_patchright: 0 }]) {
+        assert.deepEqual(resolveBrowserEngine(profile).options, plainChrome);
+    }
 });
 
 test('resolveBrowserEngine: patchright runs on installed Chrome', () => {
@@ -148,7 +142,7 @@ test('resolveBrowserEngine: missing kernel falls back to the profile default eng
     const warn = console.warn;
     console.warn = () => {};
     try {
-        assert.equal(resolveBrowserEngine({ kernel_path: 'gone', use_patchright: 0 }, {}, none).engine, 'playwright');
+        assert.equal(resolveBrowserEngine({ kernel_path: 'gone', use_patchright: 0 }, {}, none).engine, 'patchright');
         assert.equal(resolveBrowserEngine({ kernel_path: 'gone', use_patchright: 1 }, {}, none).engine, 'patchright');
     } finally {
         console.warn = warn;
@@ -158,7 +152,7 @@ test('resolveBrowserEngine: missing kernel falls back to the profile default eng
 test('resolveBrowserEngine: blank kernel_path is ignored', () => {
     let called = false;
     const spy = () => { called = true; return 'x'; };
-    assert.equal(resolveBrowserEngine({ kernel_path: '  ' }, {}, spy).engine, 'playwright');
+    assert.equal(resolveBrowserEngine({ kernel_path: '  ' }, {}, spy).engine, 'patchright');
     assert.equal(called, false);
 });
 
@@ -179,10 +173,4 @@ test('resolveKernelExecutable: folder name, absolute folder, direct exe, missing
     } finally {
         fs.rmSync(base, { recursive: true, force: true });
     }
-});
-
-test('resolveBrowserEngine: playwright keeps bundled Chromium', () => {
-    const { engine, options } = resolveBrowserEngine({ use_patchright: 0 }, { headless: false });
-    assert.equal(engine, 'playwright');
-    assert.equal(options.channel, undefined);
 });

@@ -25,7 +25,7 @@ export const STEALTH_IGNORE_DEFAULT_ARGS = Object.freeze([
 //   --disable-prompt-on-repost                    → "confirm form resubmission" on reload()/goBack()
 //   --disable-search-engine-choice-screen         → EU search-engine chooser on first load
 
-import { chromium as playwrightChromium } from 'playwright';
+import { chromium } from 'patchright';
 import { resolveKernelExecutable, readKernelVersion } from './kernel-manager.js';
 import { isGpmKernel, ensureGpmConfig, validateGpmConfig, applyProxyGeo, writeGpmConfig, gpmLaunchArgs } from './gpm-config.js';
 import { resolveProxyGeo } from './proxy-geo.js';
@@ -82,19 +82,8 @@ export function buildBrowserLaunchOptions(profile, { parseProxy, log, extraArgs 
     return options;
 }
 
-/** Read the profile preference for non-upload launches without a custom kernel. */
-export function usesPatchright(profile) {
-    return Boolean(profile) && Number(profile.use_patchright) === 1;
-}
-
-/**
- * Pick the browser engine for a profile.
- * - A profile with a valid kernel_path runs on that custom Chromium via Patchright.
- *   If the kernel is missing it logs a warning and falls back to the options below,
- *   so a bad path never stops uploads.
- * - Patchright otherwise runs on the installed Google Chrome (`channel: 'chrome'`);
- * - Playwright keeps its bundled Chromium.
- */
+// Legacy use_patchright=0 is the schema default on existing profiles.
+// Only a valid custom kernel overrides installed Chrome.
 export function resolveBrowserEngine(profile, options = {}, resolveKernel = resolveKernelExecutable) {
     if (profile && typeof profile.kernel_path === 'string' && profile.kernel_path.trim()) {
         const executablePath = resolveKernel(profile.kernel_path);
@@ -103,18 +92,9 @@ export function resolveBrowserEngine(profile, options = {}, resolveKernel = reso
         }
         console.warn(`[browser-launch] kernel not found: "${profile.kernel_path}" — falling back to default engine`);
     }
-    if (usesPatchright(profile)) {
-        // Keep the explicit headless cookie export, but drop Chromium-only overrides.
-        const chrome = {
-            channel: 'chrome',
-            headless: options.headless ?? false,
-            viewport: null,
-            chromiumSandbox: true
-        };
-        if (options.proxy) chrome.proxy = options.proxy;
-        return { engine: 'patchright', options: chrome };
-    }
-    return { engine: 'playwright', options };
+    const chrome = { channel: 'chrome', headless: false, viewport: null, chromiumSandbox: true };
+    if (options.proxy) chrome.proxy = options.proxy;
+    return { engine: 'patchright', options: chrome };
 }
 
 /**
@@ -158,32 +138,17 @@ export async function prepareGpmKernelProfile(engine, options, userDataDir, prof
     }
 }
 
-// Track the actual engine: uploads can use Chrome even when use_patchright is off.
-const plainChromeContexts = new WeakSet();
-
-export function shouldApplyProfileFingerprint(context, profile) {
-    return Boolean(profile) && profile.use_fingerprint !== 0 && !plainChromeContexts.has(context);
-}
-
-/**
- * launchPersistentContext() on the engine selected for this profile.
- * Patchright is imported on first use so Playwright-only profiles never load it.
- */
 export async function launchProfileBrowser(userDataDir, profile, browserOptions) {
     const { engine, options } = resolveBrowserEngine(profile, browserOptions);
     const gpmConfig = await prepareGpmKernelProfile(engine, options, userDataDir, profile);
-    const chromium = (engine === 'patchright' || engine === 'kernel')
-        ? (await import('patchright')).chromium
-        : playwrightChromium;
     const context = await chromium.launchPersistentContext(userDataDir, options);
-    if (engine === 'patchright') plainChromeContexts.add(context);
     if (gpmConfig) await widenGpmWindow(context);
     return context;
 }
 
 // Upload always prefers installed Chrome. A valid custom kernel still takes priority.
 export function launchUploadBrowser(userDataDir, profile, { parseProxy, log } = {}) {
-    return launchProfileBrowser(userDataDir, { ...profile, use_patchright: 1 },
+    return launchProfileBrowser(userDataDir, profile,
         buildBrowserLaunchOptions(profile, { parseProxy, log }));
 }
 
