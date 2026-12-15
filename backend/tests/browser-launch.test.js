@@ -9,6 +9,7 @@ import {
     STEALTH_IGNORE_DEFAULT_ARGS,
     resolveIgnoreDefaultArgs,
     buildBrowserLaunchOptions,
+    buildUploadLaunchOptions,
     usesPatchright,
     resolveBrowserEngine
 } from '../browser-launch.js';
@@ -86,6 +87,16 @@ test('buildBrowserLaunchOptions: extraArgs and viewport pass through', () => {
     });
     assert.deepEqual(opts.args, ['--disable-blink-features=AutomationControlled', '--window-size=1440,900']);
     assert.deepEqual(opts.viewport, { width: 1440, height: 900 });
+});
+
+test('buildUploadLaunchOptions: only channel, headless and viewport, plus an enabled proxy', () => {
+    const base = { channel: 'chrome', headless: false, viewport: null };
+    assert.deepEqual(buildUploadLaunchOptions({ use_patchright: 0 }, { parseProxy }), base);
+    assert.deepEqual(buildUploadLaunchOptions({ proxy: '1.2.3.4:8080', use_proxy: 0 }, { parseProxy }), base);
+    assert.deepEqual(buildUploadLaunchOptions({ proxy: '1.2.3.4:8080', use_proxy: 1 }, { parseProxy }), {
+        ...base,
+        proxy: { server: 'http://1.2.3.4:8080', username: 'u', password: 'p' }
+    });
 });
 
 test('usesPatchright: only an explicit 1 turns it on', () => {

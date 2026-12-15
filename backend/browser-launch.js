@@ -166,6 +166,34 @@ export async function launchProfileBrowser(userDataDir, profile, browserOptions)
 }
 
 /**
+ * Options for opening a profile to upload without a custom kernel: installed Chrome with
+ * nothing customised (the setup Patchright recommends). Do not add args, userAgent or
+ * headers here. The profile's own proxy is the only extra, and only when it is enabled.
+ */
+export function buildUploadLaunchOptions(profile, { parseProxy, log } = {}) {
+    const options = { channel: 'chrome', headless: false, viewport: null };
+    const { proxy } = buildBrowserLaunchOptions(profile, { parseProxy, log });
+    if (proxy) options.proxy = proxy;
+    return options;
+}
+
+/**
+ * Open a profile for uploading. A profile with a valid kernel_path keeps its kernel and
+ * the usual options; every other profile runs on installed Chrome via Patchright,
+ * whatever its use_patchright flag says.
+ */
+export async function launchUploadBrowser(userDataDir, profile, { parseProxy, log } = {}) {
+    if (resolveKernelExecutable(profile?.kernel_path)) {
+        return launchProfileBrowser(userDataDir, profile, buildBrowserLaunchOptions(profile, { parseProxy, log }));
+    }
+    if (profile?.kernel_path?.trim()) {
+        console.warn(`[browser-launch] kernel not found: "${profile.kernel_path}" — uploading with Chrome`);
+    }
+    const { chromium } = await import('patchright');
+    return chromium.launchPersistentContext(userDataDir, buildUploadLaunchOptions(profile, { parseProxy, log }));
+}
+
+/**
  * An existing profile reopens at its saved window size, which ignores --window-size.
  * Widen it (height untouched) when it is narrower than GPM_WINDOW_WIDTH. Never throws.
  */

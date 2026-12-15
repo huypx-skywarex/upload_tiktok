@@ -47,7 +47,7 @@ import {
   markAllDone, cancelJob, isAborted, getExcelBuffer,
 } from './stats-store.js';
 import { runStatsForProfile } from './stats-automation.mjs';
-import { buildBrowserLaunchOptions, launchProfileBrowser } from './browser-launch.js';
+import { buildBrowserLaunchOptions, launchProfileBrowser, launchUploadBrowser } from './browser-launch.js';
 import { resolveKernelExecutable, readKernelVersion, listKernels } from './kernel-manager.js';
 import { alignToKernel, validateFingerprint } from './fingerprint.js';
 import { resolveDouyinVideoUrls, isDouyinVideoUrl, isDouyinNoteUrl, extractDouyinVideoId } from './douyin-resolver.js';
@@ -5508,12 +5508,10 @@ async function uploadVideo(profile, videoFolder, videos, limitUploads = false, u
     let lastScheduledTime = null;
     let hasExistingSchedule = false;
 
-    const browserOptions = buildBrowserLaunchOptions(profile, {
+    const browser = await launchUploadBrowser(userDataDir, profile, {
         parseProxy,
         log: (msg) => console.log(`[${profile.name}] ${msg}`)
     });
-
-    const browser = await launchProfileBrowser(userDataDir, profile, browserOptions);
     await applyProfileFingerprint(browser, profile);
     await injectProfileCookies(browser, profile);
 
